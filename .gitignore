@@ -1,0 +1,7 @@
+node_modules/
+.env
+.terraform/
+*.tfstate*
+*.tfvars
+.DS_Store
+kubeconfig

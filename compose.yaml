@@ -1,0 +1,59 @@
+x-app: &app
+  build: ./app
+  image: flash-sale
+  restart: on-failure
+  environment:
+    DATABASE_URL: postgres://sale:local-only@postgres:5432/sale
+    REDIS_URL: redis://redis:6379
+    SALE_STOCK: ${SALE_STOCK:-100}
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+
+services:
+  api:
+    <<: *app
+    ports: ["127.0.0.1:${PORT:-8080}:8080"]
+    healthcheck:
+      test: wget -qO- http://127.0.0.1:8080/readyz
+      interval: 3s
+      retries: 10
+
+  worker:
+    <<: *app
+    command: node src/worker.js
+    deploy: { replicas: 2 }
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: sale
+      POSTGRES_PASSWORD: local-only
+      POSTGRES_DB: sale
+    volumes: ["pg:/var/lib/postgresql/data"]
+    healthcheck:
+      test: pg_isready -h 127.0.0.1 -U sale
+      interval: 2s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes --appendfsync always
+    volumes: ["redis:/data"]
+    healthcheck:
+      test: redis-cli ping
+      interval: 2s
+      retries: 20
+
+  loadtest:
+    image: grafana/k6:1.0.0
+    profiles: [test]
+    command: run /sale.js
+    environment: { BASE_URL: "http://api:8080" }
+    volumes: ["./loadtest/sale.js:/sale.js:ro"]
+    depends_on:
+      api: { condition: service_healthy }
+
+volumes:
+  pg:
+  redis:

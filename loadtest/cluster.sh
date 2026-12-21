@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Runs one test on the local cluster. Each starts a NEW sale and deletes the previous local orders.
+#   scale  heavy traffic adds API pods
+#   drain  planned maintenance empties a node, with no failed requests
+#   kill   a node dies during the sale; some requests fail, but no order is lost
+set -euo pipefail
+cd "$(dirname "$0")/.."
+test=${1:?Usage: loadtest/cluster.sh scale|drain|kill}
+KUBECONFIG=$(terraform -chdir=infra/local output -raw kubeconfig); export KUBECONFIG
+node=flash-sale-worker2 # Holds no databases.
+
+pods() { kubectl get pods -o custom-columns=POD:.metadata.name,PHASE:.status.phase,NODE:.spec.nodeName; }
+
+case $test in
+  scale) stock=100   load="--rps 12000 --vus 50 --duration 50s" failed=0 ;;
+  drain) stock=5000  load="--rps 300 --vus 50 --duration 40s"   failed=0 ;;
+  kill)  stock=10000 load="--rps 500 --vus 50 --duration 60s"   failed=0.05 ;;
+  *) echo "Unknown test: $test" >&2; exit 1 ;;
+esac
+
+helm uninstall flash-sale --wait --ignore-not-found >/dev/null
+kubectl delete pvc data-redis-0 data-postgres-0 --ignore-not-found >/dev/null
+./scripts/deploy-local.sh --set saleStock=$stock >/dev/null
+[ "$test" != scale ] || until kubectl get hpa api --no-headers | grep -qv unknown; do sleep 2; done
+pods
+
+# shellcheck disable=SC2086
+docker run --rm --network kind -e BASE_URL=http://flash-sale-control-plane:30080 -e MAX_FAILED=$failed \
+  -v "$PWD/loadtest/sale.js:/sale.js:ro" grafana/k6:1.0.0 run --quiet $load /sale.js 2>&1 |
+  grep -E 'confirmed|✓|✗|↳|http_reqs|http_req_failed\.|thresholds' & k6=$!
+
+case $test in
+  scale) for _ in 1 2 3 4; do sleep 12; kubectl get hpa api --no-headers; done ;;
+  drain)
+    trap 'kubectl uncordon $node >/dev/null' EXIT
+    sleep 8; kubectl drain $node --ignore-daemonsets --delete-emptydir-data 2>&1 | tail -1 ;;
+  kill)
+    trap 'docker start $node >/dev/null; sleep 5; kubectl wait --for=condition=Ready node/$node --timeout=90s' EXIT
+    sleep 8; docker kill $node >/dev/null; echo "Killed $node" ;;
+esac
+
+wait $k6 && echo "PASS: $test" || { echo "FAIL: $test"; exit 1; }
+pods

@@ -1,0 +1,91 @@
+# Flash sale
+
+100 items, thousands of buyers, no overselling, even when a server dies mid-sale.
+
+- [Architecture, decisions and known limits](docs/architecture.md)
+- `app/` API, storefront and order worker
+- `chart/` Helm chart, used for both local Kubernetes and GKE
+- `infra/local` Terraform for the local cluster; `infra/gcp` Terraform for Google Cloud (validated, never deployed)
+- `loadtest/` load and failure tests
+
+## Run it on local Kubernetes
+
+You need Docker, `terraform`, `kubectl` and Helm 4. Create a three-node cluster:
+
+```bash
+terraform -chdir=infra/local init && terraform -chdir=infra/local apply
+```
+
+Deploy, then open http://localhost:9080:
+
+```bash
+./scripts/deploy-local.sh
+```
+
+### Tests
+
+Each test starts a new sale and deletes the previous local orders.
+
+Heavy traffic adds API pods:
+
+```bash
+./loadtest/cluster.sh scale
+```
+
+A node is emptied for maintenance, with no failed requests:
+
+```bash
+./loadtest/cluster.sh drain
+```
+
+A node dies mid-sale, and no accepted order is lost:
+
+```bash
+./loadtest/cluster.sh kill
+```
+
+Remove the cluster:
+
+```bash
+terraform -chdir=infra/local destroy
+```
+
+## Run it without Kubernetes
+
+Start it, then open http://localhost:8080:
+
+```bash
+docker compose up --build -d --wait
+```
+
+Send 5,000 buyers. The test fails unless exactly 100 orders are confirmed:
+
+```bash
+docker compose run --rm loadtest
+```
+
+Kill a worker mid-sale, in a separate temporary copy:
+
+```bash
+./loadtest/crash.sh
+```
+
+Reset the sale (deletes local data):
+
+```bash
+docker compose down -v
+```
+
+## Google Cloud
+
+`infra/gcp` and `scripts/deploy-gcp.sh` describe the same system on GKE Autopilot and Cloud SQL. Terraform validates it, but **it has never been deployed**, so expect some fixes on the first run. It creates billable resources.
+
+It also needs `gcloud`, the `gke-gcloud-auth-plugin` and a project with billing:
+
+```bash
+terraform -chdir=infra/gcp init && terraform -chdir=infra/gcp apply -var project_id=YOUR_PROJECT_ID
+```
+
+```bash
+./scripts/deploy-gcp.sh
+```

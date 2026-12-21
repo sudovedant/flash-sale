@@ -1,0 +1,113 @@
+{{- define "container" }}
+image: "{{ .Values.image }}:{{ .Values.tag }}"
+env:
+  - name: DATABASE_URL
+    valueFrom: { secretKeyRef: { name: database, key: url } }
+  - { name: REDIS_URL, value: "redis://redis:6379" }
+  - { name: SALE_STOCK, value: "{{ .Values.saleStock }}" }
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities: { drop: [ALL] }
+{{- end }}
+{{- define "podSecurity" }}
+runAsNonRoot: true
+runAsUser: 1000
+seccompProfile: { type: RuntimeDefault }
+{{- end }}
+{{- define "placement" }}
+# Never put all copies on one node. Nodes that are down or being drained do not count.
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: DoNotSchedule
+    nodeTaintsPolicy: Honor
+    labelSelector: { matchLabels: { app: {{ . }} } }
+    matchLabelKeys: [pod-template-hash]
+# Leave a dead node after 15 seconds, not 5 minutes.
+tolerations:
+  - { key: node.kubernetes.io/not-ready, operator: Exists, effect: NoExecute, tolerationSeconds: 15 }
+  - { key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 15 }
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: api }
+spec:
+  # No replica count: the autoscaler owns it.
+  selector: { matchLabels: { app: api } }
+  strategy: { rollingUpdate: { maxUnavailable: 0 } }
+  template:
+    metadata: { labels: { app: api } }
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {{- include "podSecurity" . | nindent 8 }}
+      {{- include "placement" "api" | nindent 6 }}
+      containers:
+        - name: api
+          {{- include "container" . | nindent 10 }}
+          ports: [{ containerPort: 8080 }]
+          readinessProbe: { httpGet: { path: /readyz, port: 8080 }, periodSeconds: 3 }
+          livenessProbe: { httpGet: { path: /healthz, port: 8080 }, initialDelaySeconds: 15 }
+          # Keep serving while the load balancer stops sending traffic here.
+          lifecycle: { preStop: { sleep: { seconds: 5 } } }
+          resources:
+            requests: { cpu: 250m, memory: 256Mi }
+            limits: { memory: 256Mi }
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: api }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: api }
+  minReplicas: {{ .Values.api.minReplicas }}
+  maxReplicas: {{ .Values.api.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 60 } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: api }
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app: api } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: worker }
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app: worker } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: api }
+spec:
+  type: {{ .Values.service.type }}
+  selector: { app: api }
+  ports:
+    - port: 80
+      targetPort: 8080
+      {{- with .Values.service.nodePort }}
+      nodePort: {{ . }}
+      {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: worker }
+spec:
+  replicas: {{ .Values.workerReplicas }}
+  selector: { matchLabels: { app: worker } }
+  template:
+    metadata: { labels: { app: worker } }
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {{- include "podSecurity" . | nindent 8 }}
+      {{- include "placement" "worker" | nindent 6 }}
+      containers:
+        - name: worker
+          command: [node, src/worker.js]
+          {{- include "container" . | nindent 10 }}
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { memory: 128Mi }

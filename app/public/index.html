@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flash sale</title>
+<style>
+  body { font: 18px/1.5 system-ui, sans-serif; max-width: 26rem; margin: 15vh auto; padding: 0 1rem; color: #16202a; }
+  h1 { margin: 0; }
+  #left { font-size: 4rem; font-weight: 700; line-height: 1.2; }
+  button { font: inherit; font-weight: 600; width: 100%; padding: .8rem; border: 0; border-radius: 8px; background: #0b57d0; color: #fff; cursor: pointer; }
+  button:disabled { background: #69737d; cursor: default; }
+</style>
+<h1>Limited keyboard</h1>
+<div><span id="left">–</span> left</div>
+<button id="buy">Buy one</button>
+<p id="msg" role="status"></p>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  // crypto.randomUUID needs HTTPS; this also works on a plain HTTP address.
+  const uuid = () => '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c) =>
+    (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16));
+  let id = null, busy = false;
+
+  async function refresh() {
+    try {
+      const { available } = await (await fetch('/api/stats')).json();
+      if (available === undefined) return;
+      $('left').textContent = available;
+      $('buy').disabled = busy || (available === 0 && !id);
+    } catch {}
+  }
+
+  $('buy').onclick = async () => {
+    id ??= uuid(); // Kept after an error, so trying again cannot buy twice.
+    busy = $('buy').disabled = true;
+    $('msg').textContent = 'Placing your order…';
+    try {
+      const res = await fetch(`/api/orders/${id}`, { method: 'PUT' });
+      if (!res.ok && res.status !== 409) throw new Error();
+      let { status } = await res.json();
+      while (status === 'pending') {
+        await wait(500);
+        status = (await (await fetch(`/api/orders/${id}`)).json()).status ?? 'pending';
+      }
+      $('msg').textContent = status === 'confirmed' ? `Order confirmed: ${id}` : 'Sold out. You were not charged.';
+      id = null;
+    } catch {
+      $('msg').textContent = 'Something went wrong. Try again; you will not be charged twice.';
+    }
+    busy = $('buy').disabled = false;
+    refresh();
+  };
+  refresh();
+  setInterval(refresh, 1000);
+</script>
+</html>

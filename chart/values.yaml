@@ -1,0 +1,9 @@
+# Defaults suit GKE. See values-local.yaml for the local cluster.
+image: flash-sale
+tag: dev
+saleStock: 100
+api: { minReplicas: 2, maxReplicas: 6 }
+workerReplicas: 2
+service: { type: LoadBalancer }
+postgres: { enabled: false } # GKE uses Cloud SQL instead.
+dataNodeSelector: {}

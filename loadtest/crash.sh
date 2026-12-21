@@ -6,8 +6,10 @@ export SALE_STOCK=3000 PORT=8081
 dc() { docker compose -p sale-crash "$@"; }
 trap 'dc down -v >/dev/null 2>&1' EXIT
 
-dc up --build -d --wait >/dev/null 2>&1
-victim=$(dc ps -q worker | head -1)
+started=$(dc up --build -d --wait 2>&1) || { echo "$started"; exit 1; }
+# No "| head -1" here: Docker can fail with exit code 255 if head closes the pipe first.
+workers=$(dc ps -q worker)
+victim=${workers%%$'\n'*}
 dc run --rm --no-deps -T loadtest 2>&1 & test=$!
 
 # Freeze the worker and check it is holding orders. If not, let it run on and try again.

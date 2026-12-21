@@ -21,6 +21,8 @@ esac
 helm uninstall flash-sale --wait --ignore-not-found >/dev/null
 kubectl delete pvc data-redis-0 data-postgres-0 --ignore-not-found >/dev/null
 ./scripts/deploy-local.sh --set saleStock=$stock >/dev/null
+# Helm is satisfied with one ready API pod; the autoscaler adds the second shortly after.
+kubectl wait deploy/api deploy/worker --for=jsonpath='{.status.readyReplicas}'=2 --timeout=90s >/dev/null
 [ "$test" != scale ] || until kubectl get hpa api --no-headers | grep -qv unknown; do sleep 2; done
 pods
 
@@ -36,7 +38,12 @@ case $test in
     sleep 8; kubectl drain $node --ignore-daemonsets --delete-emptydir-data 2>&1 | tail -1 ;;
   kill)
     trap 'docker start $node >/dev/null; sleep 5; kubectl wait --for=condition=Ready node/$node --timeout=90s' EXIT
-    sleep 8; docker kill $node >/dev/null; echo "Killed $node" ;;
+    sleep 8
+    pod=$(kubectl get pods -l app=api --field-selector spec.nodeName=$node -o jsonpath='{.items[0].metadata.name}')
+    served=$(kubectl exec "$pod" -- wget -qO- localhost:9100 | awk '/^order_request_seconds_count/ {n += $2} END {print n + 0}')
+    [ "$served" -gt 0 ] || { echo "FAIL: $pod served nothing, so killing its node proves nothing."; exit 1; }
+    echo "$pod has served $served orders"
+    docker kill $node >/dev/null; echo "Killed $node" ;;
 esac
 
 if ! wait $k6; then echo "FAIL: $test"; exit 1; fi

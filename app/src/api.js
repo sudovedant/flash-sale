@@ -1,5 +1,6 @@
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
+import { client } from './metrics.js';
 import { db, redis, init, STOCK, ACCEPTED, STREAM } from './store.js';
 
 const page = await readFile(new URL('../public/index.html', import.meta.url));
@@ -34,6 +35,26 @@ async function stats() {
   return [200, { ...rows[0], available: Number(available), queued }];
 }
 
+const requests = new client.Histogram({
+  name: 'order_request_seconds',
+  help: 'Time to answer an order request',
+  labelNames: ['method', 'status'],
+  buckets: [0.0001, 0.00025, 0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2],
+});
+new client.Gauge({
+  name: 'sale_state',
+  help: 'Current sale numbers. Every API pod reports these. Pods are read at different moments, so use min() for stock and max() for the rest.',
+  labelNames: ['name'],
+  async collect() {
+    try {
+      const [, now] = await stats();
+      for (const [name, value] of Object.entries(now)) this.set({ name }, value);
+    } catch {
+      this.reset(); // Show a gap, not old numbers, while a database is down.
+    }
+  },
+});
+
 async function route(method, path) {
   const id = path.match(/^\/api\/orders\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/)?.[1];
   if (id && method === 'PUT') return placeOrder(id);
@@ -52,12 +73,16 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(page);
     return;
   }
+  const started = performance.now();
   let status, body;
   try {
     [status, body] = await route(req.method, path);
   } catch (e) {
     console.error(req.method, path, e.message);
     [status, body] = [503, { error: 'temporarily unavailable' }];
+  }
+  if (path.startsWith('/api/orders/')) {
+    requests.observe({ method: req.method, status }, (performance.now() - started) / 1000);
   }
   res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
 });

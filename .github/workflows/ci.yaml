@@ -28,7 +28,7 @@ jobs:
             terraform -chdir="$dir" init -backend=false -input=false
             terraform -chdir="$dir" validate
           done
-      - run: helm lint chart && helm lint chart -f chart/values-local.yaml
+      - run: helm lint chart && helm lint chart -f chart/values-local.yaml && helm lint monitoring
       - run: shellcheck scripts/*.sh loadtest/*.sh
 
   # No overselling, and no lost orders when a worker crashes.

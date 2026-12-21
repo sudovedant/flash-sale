@@ -45,7 +45,7 @@ spec:
       containers:
         - name: api
           {{- include "container" . | nindent 10 }}
-          ports: [{ containerPort: 8080 }]
+          ports: [{ containerPort: 8080 }, { name: metrics, containerPort: 9100 }]
           readinessProbe: { httpGet: { path: /readyz, port: 8080 }, periodSeconds: 3 }
           livenessProbe: { httpGet: { path: /healthz, port: 8080 }, initialDelaySeconds: 15 }
           # Keep serving while the load balancer stops sending traffic here.
@@ -107,6 +107,7 @@ spec:
       containers:
         - name: worker
           command: [node, src/worker.js]
+          ports: [{ name: metrics, containerPort: 9100 }]
           {{- include "container" . | nindent 10 }}
           resources:
             requests: { cpu: 100m, memory: 128Mi }

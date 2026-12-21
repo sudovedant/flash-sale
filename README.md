@@ -5,6 +5,7 @@
 - [Architecture, decisions and known limits](docs/architecture.md)
 - `app/` API, storefront and order worker
 - `chart/` Helm chart, used for both local Kubernetes and GKE
+- `monitoring/` Prometheus and a Grafana dashboard for the local cluster
 - `infra/local` Terraform for the local cluster; `infra/gcp` Terraform for Google Cloud (validated, never deployed)
 - `loadtest/` load and failure tests
 - `.github/workflows/ci.yaml` runs the checks, the load and crash tests, then the `drain` and `kill` tests on a temporary cluster
@@ -21,6 +22,12 @@ Deploy, then open http://localhost:9080:
 
 ```bash
 ./scripts/deploy-local.sh
+```
+
+Add monitoring, then open http://localhost:9030:
+
+```bash
+./scripts/deploy-monitoring.sh
 ```
 
 ### Tests

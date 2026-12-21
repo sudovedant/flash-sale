@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import pg from 'pg';
 import { createClient } from 'redis';
 
@@ -16,6 +17,16 @@ redis.on('error', (e) => console.error('redis:', e.message));
 
 export async function init() {
   const total = Number(process.env.SALE_STOCK ?? 100);
+  // PostgreSQL may still be starting. Waiting is faster than crashing into restart delays.
+  for (let left = 30; ; left--) {
+    try {
+      await db.query('SELECT 1');
+      break;
+    } catch (e) {
+      if (!left) throw e;
+      await sleep(1000);
+    }
+  }
   const c = await db.connect();
   try {
     await c.query('BEGIN');

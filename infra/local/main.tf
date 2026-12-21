@@ -23,6 +23,11 @@ resource "kind_cluster" "sale" {
         host_port      = 9080
         listen_address = "127.0.0.1"
       }
+      extra_port_mappings { # Grafana
+        container_port = 30300
+        host_port      = 9030
+        listen_address = "127.0.0.1"
+      }
     }
     # Databases stay on one node because local disks cannot move between nodes.
     node {

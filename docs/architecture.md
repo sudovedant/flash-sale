@@ -48,6 +48,22 @@ The API scales from 2 to 6 pods on CPU use. A third node, not shown, runs the Ku
 | An API pod is removed | It keeps serving for 5 seconds, then asks clients to reconnect, then stops |
 | A bad release | New pods must be ready before old ones go; Helm rolls back on failure |
 
+## Monitoring
+
+Prometheus finds the API and worker pods by itself and reads their metrics every 5 seconds. The metrics use a separate port that the public service does not expose. Grafana shows stock, saved and waiting orders, request results, response times and pods per node.
+
+A node is killed at 04:00:00. Orders keep being accepted and saved, and all 10,000 are accounted for:
+
+![Dashboard while a node is killed](images/node-killed.jpg)
+
+About 12,000 requests per second scale the API from 2 to 6 pods:
+
+![Dashboard while the API scales](images/scaling.jpg)
+
+- **Unaccounted orders** is the number to watch: accepted, but neither saved nor queued. It must settle at 0.
+- Metrics come from inside the pods. Requests sent to a dead node appear in the load test results, not here.
+- Metrics are kept for one day and are lost if Prometheus restarts. There are no alerts yet.
+
 ## Key decisions
 
 | Decision | Why | Trade-off |
@@ -77,5 +93,4 @@ Before production it also needs HTTPS, remote Terraform state, Secret Manager, a
 - **If PostgreSQL is down,** running API pods still accept orders and Redis holds them. New pods cannot start.
 - **The database password is in the local Terraform state file.** Git ignores that file.
 - **Continuous delivery stops at testing.** GitHub Actions deploys to a temporary cluster, not to a lasting environment.
-- **Not built yet:** dashboards.
 - **Out of scope:** user accounts, payments and per-buyer limits.

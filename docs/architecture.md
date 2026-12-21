@@ -76,5 +76,6 @@ Before production it also needs HTTPS, remote Terraform state, Secret Manager, a
 - **PostgreSQL and Redis are single instances on one node.** Losing that node stops the sale until it returns. Losing its disk loses the data.
 - **If PostgreSQL is down,** running API pods still accept orders and Redis holds them. New pods cannot start.
 - **The database password is in the local Terraform state file.** Git ignores that file.
-- **Not built yet:** CI/CD and dashboards.
+- **Continuous delivery stops at testing.** GitHub Actions deploys to a temporary cluster, not to a lasting environment.
+- **Not built yet:** dashboards.
 - **Out of scope:** user accounts, payments and per-buyer limits.

@@ -7,6 +7,7 @@
 - `chart/` Helm chart, used for both local Kubernetes and GKE
 - `infra/local` Terraform for the local cluster; `infra/gcp` Terraform for Google Cloud (validated, never deployed)
 - `loadtest/` load and failure tests
+- `.github/workflows/ci.yaml` runs the checks, the load and crash tests, then the `drain` and `kill` tests on a temporary cluster
 
 ## Run it on local Kubernetes
 

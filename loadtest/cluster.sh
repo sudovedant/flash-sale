@@ -39,5 +39,6 @@ case $test in
     sleep 8; docker kill $node >/dev/null; echo "Killed $node" ;;
 esac
 
-wait $k6 && echo "PASS: $test" || { echo "FAIL: $test"; exit 1; }
+if ! wait $k6; then echo "FAIL: $test"; exit 1; fi
+echo "PASS: $test"
 pods

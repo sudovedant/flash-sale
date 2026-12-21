@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with: { terraform_version: 1.17.3 }
+      - uses: azure/setup-helm@v4
+        with: { version: v4.3.3 }
+      - run: terraform fmt -check -recursive infra
+      - run: |
+          for dir in infra/local infra/gcp; do
+            terraform -chdir="$dir" init -backend=false -input=false
+            terraform -chdir="$dir" validate
+          done
+      - run: helm lint chart && helm lint chart -f chart/values-local.yaml
+      - run: shellcheck scripts/*.sh loadtest/*.sh
+
+  # No overselling, and no lost orders when a worker crashes.
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up --build -d --wait
+      - run: docker compose run --rm --no-deps -T loadtest
+      - run: ./loadtest/crash.sh
+      - if: failure()
+        run: docker compose logs --tail 50
+
+  # Creates a real multi-node cluster, deploys to it, then breaks it.
+  cluster:
+    needs: [validate, app]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [drain, kill]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false # The wrapper adds text that breaks "terraform output".
+      - uses: azure/setup-helm@v4
+        with: { version: v4.3.3 }
+      - run: terraform -chdir=infra/local init -input=false
+      - run: terraform -chdir=infra/local apply -auto-approve -input=false
+      - run: ./loadtest/cluster.sh ${{ matrix.test }}
+      - if: failure()
+        env: { KUBECONFIG: infra/local/kubeconfig }
+        run: |
+          kubectl get pods,nodes -o wide
+          kubectl get events --sort-by=.lastTimestamp | tail -30

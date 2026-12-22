@@ -4,6 +4,7 @@
 
 - [Project report (PDF)](docs/report.pdf)
 - [Architecture, decisions and known limits](docs/architecture.md)
+- [Demo guide](DEMO.md): show the whole system in about 15 minutes
 - `app/` API, storefront and order worker
 - `chart/` Helm chart, used for both local Kubernetes and GKE
 - `monitoring/` Prometheus and a Grafana dashboard for the local cluster
@@ -34,6 +35,12 @@ Add monitoring, then open http://localhost:9030:
 ### Tests
 
 Each test starts a new sale and deletes the previous local orders.
+
+To start a fresh sale of 100 items without a test:
+
+```bash
+./loadtest/cluster.sh new
+```
 
 Heavy traffic adds API pods:
 

@@ -2,6 +2,7 @@
 
 100 items, thousands of buyers, no overselling, even when a server dies mid-sale.
 
+- [Project report (PDF)](docs/report.pdf)
 - [Architecture, decisions and known limits](docs/architecture.md)
 - `app/` API, storefront and order worker
 - `chart/` Helm chart, used for both local Kubernetes and GKE

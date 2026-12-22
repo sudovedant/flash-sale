@@ -61,6 +61,9 @@ spec:
   scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: api }
   minReplicas: {{ .Values.api.minReplicas }}
   maxReplicas: {{ .Values.api.maxReplicas }}
+  # Remove one pod at a time. Removing several at once can leave the last ones on the same node.
+  behavior:
+    scaleDown: { policies: [{ type: Pods, value: 1, periodSeconds: 30 }] }
   metrics:
     - type: Resource
       resource: { name: cpu, target: { type: Utilization, averageUtilization: 60 } }

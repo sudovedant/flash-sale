@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Flash sale on Kubernetes: technical assessment report</title><meta name="author" content="Vedant Sharma">
+<style>
+@page { size: A4; margin: 18mm 18mm 20mm; @bottom-right { content: counter(page); font: 9pt Helvetica, Arial, sans-serif; color: #666; } }
+body { font: 10.5pt/1.5 Helvetica, Arial, sans-serif; color: #191919; margin: 0; }
+h1 { font-size: 25pt; line-height: 1.15; margin: 0 0 4mm; } h2 { font-size: 16pt; margin: 9mm 0 3mm; break-after: avoid; } h3 { font-size: 11.5pt; margin: 5mm 0 1mm; break-after: avoid; }
+p { margin: 0 0 3mm; } ul, ol { margin: 0 0 3mm; padding-left: 5mm; } li { margin-bottom: 1mm; }
+table { width: 100%; border-collapse: collapse; margin: 2mm 0 4mm; font-size: 9.5pt; } th, td { text-align: left; vertical-align: top; padding: 1.7mm 3mm 1.7mm 0; border-bottom: .3mm solid #d9d9d9; } th { border-bottom-color: #474747; } tr { break-inside: avoid; }
+.byline { color: #555; margin-bottom: 7mm; } h2.new { break-before: page; margin-top: 0; } .keep { break-inside: avoid; }
+figure { margin: 3mm 0 5mm; break-inside: avoid; } figure img { display: block; width: 100%; border: .2mm solid #d9d9d9; } figcaption { font-size: 9pt; color: #555; margin-top: 1.5mm; }
+code, pre { font-family: Menlo, monospace; font-size: 8.5pt; } pre { background: #f5f5f5; padding: 3mm; line-height: 1.45; margin: 2mm 0 4mm; break-inside: avoid; white-space: pre-wrap; } a { color: #1b64be; }
+</style></head><body>
+
+<h1>A flash sale that never oversells, even when a server dies</h1>
+<p class="byline">Vedant Sharma · Technical assessment for Vultr · December 2026<br>
+Scenario 2: Application architecture and deployment<br>
+Code: <a href="https://github.com/sudovedant/flash-sale">github.com/sudovedant/flash-sale</a></p>
+
+<p>A shop has 100 items and thousands of people press "Buy" at the same moment. It must sell exactly 100: no overselling, no lost orders, no second item for a buyer who retries. I built that shop, deployed it to a three-node Kubernetes cluster with Terraform and Helm, and then broke it on purpose to check that the promise holds.</p>
+
+<table><tr><th>What I did to it</th><th>What happened</th></tr>
+<tr><td>5,000 buyers for 100 items</td><td>Exactly 100 orders confirmed</td></tr>
+<tr><td>Killed a cluster node during a 10,000-item sale</td><td>All 10,000 orders saved. 46 of 30,051 requests failed (0.15%), and retries recovered every one</td></tr>
+<tr><td>Killed an order worker while it was holding orders</td><td>All 3,000 orders saved</td></tr>
+<tr><td>Emptied a node for maintenance during a sale</td><td>0 of 12,051 requests failed</td></tr>
+<tr><td>Sent about 12,000 requests per second</td><td>API scaled from 2 to 6 pods; 0 of 600,014 requests failed</td></tr>
+<tr><td>Released a version that cannot start, during a sale</td><td>Helm rolled back by itself; 0 of 10,551 requests failed</td></tr></table>
+
+<p>Everything runs locally, on Kubernetes nodes that are containers on one laptop. That keeps it free and lets anyone repeat it, but the speeds above are not cloud benchmarks. I also wrote Terraform for Google Cloud. It passes validation, but <b>I have not deployed it</b>.</p>
+
+<figure style="width:62%"><img src="../images/storefront.jpg" alt="Storefront"><figcaption>The storefront after one purchase.</figcaption></figure>
+
+<h2 class="new">Architecture</h2>
+<figure><img src="../images/architecture.svg" style="border:0; width:88%; margin:0 auto" alt="Architecture diagram"><figcaption>The numbers follow one order. A third node, not shown, runs the Kubernetes control plane.</figcaption></figure>
+<ol><li><b>Reserve.</b> The API runs one small script inside Redis. It checks stock, takes one item and puts the order in a queue. Redis runs the whole script as a single step, so two buyers cannot both get the last item. The buyer gets an answer straight away.</li>
+<li><b>Deliver.</b> A worker reads the order from the queue. The order stays marked as unfinished until the worker confirms it.</li>
+<li><b>Save.</b> The worker writes the order to PostgreSQL and reduces the stock there, in one transaction.</li></ol>
+<p>Splitting "reserve" from "save" lets Redis absorb the rush while PostgreSQL works at its own pace.</p>
+
+<h3>What protects each order</h3>
+<table><tr><th>If this happens</th><th>This protects the order</th></tr>
+<tr><td>Two buyers want the last item</td><td>The check and the reservation are one step in Redis</td></tr>
+<tr><td>A buyer retries after a timeout</td><td>The browser creates the order ID and reuses it, so a repeat never takes a second item</td></tr>
+<tr><td>A worker dies halfway</td><td>Another worker takes over its unfinished orders after 10 seconds</td></tr>
+<tr><td>An order is delivered twice</td><td>The order ID is the primary key, so the second save changes nothing</td></tr>
+<tr><td>Redis has the wrong stock count</td><td>PostgreSQL refuses to go below zero and rejects the extra order</td></tr></table>
+
+<h2 class="new">Key decisions</h2>
+<table><tr><th style="width:26%">Decision</th><th>Why</th><th>What it costs</th></tr>
+<tr><td>Redis Streams as the queue</td><td>Reserving stock and queueing the order happen in one step. With a separate queue, a crash between the two could lose an order.</td><td>The design is tied to Redis</td></tr>
+<tr><td>Redis writes every change to disk before answering</td><td>Accepted orders survive a Redis restart</td><td>Slower writes</td></tr>
+<tr><td>PostgreSQL has the final say</td><td>If Redis is ever wrong, the database still prevents overselling</td><td>Stock is tracked in two places</td></tr>
+<tr><td>Terraform for the cluster, Helm for the app</td><td>The cluster rarely changes; the app changes often and needs quick rollback</td><td>Two tools to learn and run</td></tr>
+<tr><td>One image for API and worker</td><td>One build and one version to deploy</td><td>Both are released together</td></tr>
+<tr><td>Local cluster instead of a cloud</td><td>No cost, and CI can build the same cluster from nothing on every push</td><td>No real network, load balancer or separate hardware</td></tr></table>
+<p>I left out a service mesh, Kafka and a larger set of microservices. None of them would make this sale more correct, and each adds something to operate.</p>
+
+<h2>Implementation</h2>
+<table><tr><th style="width:26%">Part</th><th>What it does</th></tr>
+<tr><td>Application<br><code>app/</code></td><td>A small Node.js API, storefront page and order worker</td></tr>
+<tr><td>Infrastructure<br><code>infra/local</code></td><td>Terraform creates the three-node cluster, the metrics service that autoscaling needs, and a random database password</td></tr>
+<tr><td>Deployment<br><code>chart/</code></td><td>A Helm chart with health checks, autoscaling, limits on planned disruption, and a rule that places copies on different nodes. Containers run without root access.</td></tr>
+<tr><td>CI<br><code>.github/workflows</code></td><td>On every push, GitHub Actions checks the code, runs the sale and crash tests, then builds two clusters and runs the maintenance and node-kill tests</td></tr>
+<tr><td>Monitoring<br><code>monitoring/</code></td><td>Prometheus and a Grafana dashboard. Metrics use a separate port that the public service does not expose.</td></tr></table>
+<div class="keep"><p>These commands build the cluster and deploy everything:</p>
+<pre>terraform -chdir=infra/local init &amp;&amp; terraform -chdir=infra/local apply
+./scripts/deploy-local.sh        # storefront at http://localhost:9080
+./scripts/deploy-monitoring.sh   # dashboard at http://localhost:9030</pre></div>
+
+<h2 class="new">Test: killing a node during the sale</h2>
+<p>This is the test I care about most. Eight seconds into a 10,000-item sale, <code>docker kill</code> stops one node without warning. The script first checks that the node's API pod has really been serving orders; in this run it had served 3,980.</p>
+<figure><img src="../images/node-killed.jpg" alt="Grafana dashboard during the node-kill test"><figcaption>Top right: the node disappears at 04:00:00. Middle left: orders keep being accepted and saved until all 10,000 are sold. "Unaccounted orders" ends at 0.</figcaption></figure>
+<p>46 requests went to the dead node and timed out. Each buyer retried with the same order ID and got through. The dashboard shows no failures because it measures from inside the pods; the 46 come from the load test, which sees what a buyer sees.</p>
+
+<h2 class="new">Test: a traffic spike</h2>
+<p>About 12,000 requests per second for 50 seconds. All 100 items sell almost at once, and the rest of the traffic is people being told "sold out". CPU use passes the 60% target and Kubernetes adds API pods.</p>
+<figure><img src="../images/scaling.jpg" alt="Grafana dashboard during the scaling test"><figcaption>Top right: API pods grow from 2 to 6, shared evenly between the nodes. Autoscaling took about half a minute to react, so the first two pods had to carry the start of the spike.</figcaption></figure>
+
+<h2 class="new">Continuous integration</h2>
+<figure><img src="../images/ci-passing.jpg" alt="Passing CI run"><figcaption><a href="https://github.com/sudovedant/flash-sale/actions/runs/50917717271">This run</a> built two Kubernetes clusters from nothing, deployed the app and broke it, in under five minutes.</figcaption></figure>
+<p>CI stops at testing. It deploys to a temporary cluster, not to a lasting environment. It does not run the traffic-spike or bad-release tests; I ran those on my own machine.</p>
+
+<h2 class="new">Challenges</h2>
+<h3>Both copies were on the same node</h3>
+<p>The first time I killed a node, the sale stalled and 29% of requests failed, although no accepted order was lost. Kubernetes had put both API pods and both workers on that node, because my placement rule was only a preference. I made it mandatory, and failures dropped to about 0.1%.</p>
+<h3>A test that passed for the wrong reason</h3>
+<p>A later node-kill run reported zero failures, which looked too good. The metrics showed that the killed pod had never served an order: it kept crashing while PostgreSQL was starting. The app now waits for PostgreSQL, and the test refuses to kill a node that has not served orders.</p>
+<h3>A test that failed only in CI</h3>
+<p>The worker crash test passed on my machine but failed on GitHub with no message. A pipe to <code>head -1</code> could close while Docker was still writing, and Docker then exits silently with code 255. I reproduced that exit code and removed the pipe.</p>
+<h3>Dropped requests during shutdown</h3>
+<p>Removing an API pod under load cut off a few requests, because it closed connections that clients were still using. Pods now ask clients to reconnect, wait, and only then stop.</p>
+<h3>Scaling down could undo the placement</h3>
+<p>While collecting evidence for this report, I found both API pods on one node again. The placement rule applies when pods are created, not when they are removed, and the autoscaler had removed four at once. It depends on timing: when I copied the timing of the original run, removing them together left both survivors on one node in 2 of 8 trials; removing them one at a time did so in 0 of 8. The autoscaler now removes one pod every 30 seconds.</p>
+
+<h2>Limits</h2>
+<ul><li><b>PostgreSQL and Redis are single copies on one node.</b> My node-kill test removes the <i>other</i> node. Losing the data node stops the sale until it returns, and losing its disk loses the data. This is the first thing I would fix.</li>
+<li><b>Pods are not rebalanced.</b> After a node fails or is emptied, its pods move to the other node and stay there until the next release.</li>
+<li><b>All nodes share one computer,</b> so this shows how the software reacts to failure, not how independent hardware behaves.</li>
+<li><b>Traffic is plain HTTP,</b> and there are no user accounts, payments or limits per buyer.</li>
+<li><b>There are no alerts,</b> and metrics are kept for one day.</li></ul>
+
+<h2 class="new">Moving to a cloud</h2>
+<p>I first planned to run this on Google Cloud, but could not get billing activated on my account in time without a prepayment, so I moved to a local cluster. The application and its Helm chart stay the same. This design is in <code>infra/gcp</code>: <b>validated by Terraform, never deployed</b>.</p>
+<table><tr><th>Local</th><th>Google Cloud design</th></tr>
+<tr><td>kind cluster</td><td>GKE Autopilot across several zones</td></tr><tr><td>PostgreSQL pod</td><td>Cloud SQL with a private address, backups and point-in-time recovery</td></tr>
+<tr><td>Images copied onto the nodes</td><td>Artifact Registry</td></tr><tr><td>Local port</td><td>Network load balancer</td></tr></table>
+<p>The same approach would suit Vultr: Vultr Kubernetes Engine, Managed Databases for PostgreSQL, Container Registry and Load Balancers would fill the same four roles. I have not built or tested that.</p>
+
+<h3>What I would do next, in order</h3>
+<ol><li>Run PostgreSQL as a managed database with a standby, and give Redis a replica with automatic failover.</li>
+<li>Add HTTPS, a secrets manager and remote Terraform state.</li>
+<li>Deploy from CI to a staging environment, with approval before production.</li>
+<li>Add alerts, starting with "unaccounted orders is not zero".</li>
+<li>Limit purchases per buyer and block obvious bots.</li></ol>
+</body></html>

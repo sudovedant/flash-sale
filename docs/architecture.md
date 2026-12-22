@@ -33,7 +33,7 @@ flowchart TB
     w2 -->|3. save order and take stock| pg
 ```
 
-The API scales from 2 to 6 pods on CPU use. A third node, not shown, runs the Kubernetes control plane.
+The API scales from 2 to 6 pods on CPU use. It removes one pod at a time, so the last two stay on different nodes. A third node, not shown, runs the Kubernetes control plane.
 
 ## How an order stays correct
 

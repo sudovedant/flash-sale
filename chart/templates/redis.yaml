@@ -27,11 +27,15 @@ spec:
         - name: redis
           image: redis:7-alpine
           # Write every change to disk before replying, so accepted orders survive a restart.
-          args: [redis-server, --appendonly, "yes", --appendfsync, always]
+          args: [redis-server, --appendonly, "yes", --appendfsync, always, --requirepass, $(REDISCLI_AUTH)]
+          env: # redis-cli reads this name by itself, so checks inside this pod stay logged in.
+            - name: REDISCLI_AUTH
+              valueFrom: { secretKeyRef: { name: redis, key: password } }
           volumeMounts: [{ name: data, mountPath: /data }]
-          readinessProbe: { exec: { command: [redis-cli, ping] }, periodSeconds: 3 }
+          readinessProbe: { exec: { command: [sh, -c, "redis-cli ping | grep -q PONG"] }, periodSeconds: 3 }
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities: { drop: [ALL] }
           resources:
             requests: { cpu: 100m, memory: 128Mi }

@@ -1,6 +1,6 @@
 # Demo guide
 
-Shows the whole system in about 15 minutes: infrastructure, a purchase, a failed release and a node dying mid-sale.
+Shows the whole system in about 18 minutes: infrastructure, a purchase, a blocked intruder, a failed release and a node dying mid-sale.
 Run every command from the project folder.
 
 ## Before the demo
@@ -104,7 +104,21 @@ curl -X PUT http://localhost:9080/api/orders/22222222-2222-4222-8222-22222222222
 curl http://localhost:9080/api/stats; echo
 ```
 
-### 5. A bad release (2 minutes)
+### 5. An intruder is blocked (2 minutes)
+
+Start an unrelated pod and try to reach both databases. After about 8 seconds, both say `blocked`:
+
+```bash
+kubectl run intruder --rm -i --restart=Never --image=redis:7-alpine --command -- sh -c 'for db in "redis 6379" "postgres 5432"; do nc -z -w 4 $db && echo "$db: open" || echo "$db: blocked"; done'
+```
+
+Even inside the Redis pod, a command without the password is refused with `NOAUTH`:
+
+```bash
+kubectl exec redis-0 -- env -u REDISCLI_AUTH redis-cli GET sale:stock
+```
+
+### 6. A bad release (2 minutes)
 
 Release a version that does not exist. Keep the store open and buy another item while it fails:
 
@@ -118,9 +132,9 @@ After about 30 seconds it ends with `UPGRADE FAILED ... has been rolled back`. *
 helm history flash-sale
 ```
 
-### 6. Kill a node during a sale (4 minutes)
+### 7. Kill a node during a sale (5 minutes)
 
-Keep the dashboard visible. This starts a new sale of 10,000 items, sends 500 requests per second, then kills a node. It takes about a minute and a half:
+Keep the dashboard visible. This starts a new sale of 10,000 items, sends 500 requests per second, then kills a node. It takes about two and a half minutes:
 
 ```bash
 ./loadtest/cluster.sh kill
@@ -129,20 +143,20 @@ Keep the dashboard visible. This starts a new sale of 10,000 items, sends 500 re
 While it runs, look at:
 
 - **API pods up, by node** drops from 2 to 1 when the node dies
-- **Orders: accepted and saved** keeps climbing to 10,000
+- **Orders: accepted and saved** slows for about 45 seconds, until Kubernetes notices the dead node, then climbs to 10,000
 - **Unaccounted orders** ends at 0
 
 At the end:
 
-- `http_req_failed` is a small number: requests that hit the dead node, then worked on retry
+- `http_req_failed` is around 10%: requests that hit the dead node, then worked on retry
 - `sold exactly the stock` and `every accepted order was saved` have a ✓
 - The last lines include `PASS: kill`
 
-### 7. CI and limits (2 minutes)
+### 8. CI and limits (2 minutes)
 
 Show the latest run in GitHub Actions. Every push builds new clusters and repeats the node tests.
 
-Then show the limits on page 7 of the report. The main one: PostgreSQL and Redis are single copies on one node, so losing that node stops the sale.
+Then show the limits on page 8 of the report. The main one: PostgreSQL and Redis are single copies on one node, so losing that node stops the sale.
 
 ## If there is more time
 
@@ -150,6 +164,7 @@ Then show the limits on page 7 of the report. The main one: PostgreSQL and Redis
 |---|---|---|
 | Traffic adds API pods | `./loadtest/cluster.sh scale` | 2 pods become 6, no failed requests. About 2 minutes, and heavy on a laptop: close other apps |
 | Maintenance on a node | `./loadtest/cluster.sh drain` | No failed requests |
+| Security scan | `./scripts/scan.sh` | Ends with `PASS: scan`. Needs internet |
 | A worker crashes holding orders | `./loadtest/crash.sh` | Its orders are recovered. Uses a separate temporary copy, not the cluster |
 
 ## If something goes wrong

@@ -4,7 +4,7 @@ x-app: &app
   restart: on-failure
   environment:
     DATABASE_URL: postgres://sale:local-only@postgres:5432/sale
-    REDIS_URL: redis://redis:6379
+    REDIS_URL: redis://:local-only@redis:6379
     SALE_STOCK: ${SALE_STOCK:-100}
   depends_on:
     postgres: { condition: service_healthy }
@@ -38,10 +38,11 @@ services:
 
   redis:
     image: redis:7-alpine
-    command: redis-server --appendonly yes --appendfsync always
+    command: redis-server --appendonly yes --appendfsync always --requirepass local-only
+    environment: { REDISCLI_AUTH: local-only }
     volumes: ["redis:/data"]
     healthcheck:
-      test: redis-cli ping
+      test: redis-cli ping | grep -q PONG
       interval: 2s
       retries: 20
 

@@ -54,6 +54,7 @@ spec:
             - { name: config, mountPath: /etc/grafana/provisioning/dashboards/provider.yaml, subPath: provider.yaml }
             - { name: config, mountPath: /etc/dashboards/flash-sale.json, subPath: flash-sale.json }
             - { name: data, mountPath: /var/lib/grafana }
-          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+            - { name: tmp, mountPath: /tmp }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           resources: { requests: { cpu: 50m, memory: 256Mi }, limits: { memory: 512Mi } }
-      volumes: [{ name: config, configMap: { name: grafana } }, { name: data, emptyDir: {} }]
+      volumes: [{ name: config, configMap: { name: grafana } }, { name: data, emptyDir: {} }, { name: tmp, emptyDir: {} }]

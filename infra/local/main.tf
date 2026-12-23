@@ -67,8 +67,17 @@ resource "random_password" "sale" {
   special = false
 }
 
+resource "random_password" "redis" {
+  length  = 32
+  special = false
+}
+
 output "kubeconfig" { value = kind_cluster.sale.kubeconfig_path }
 output "db_password" {
   value     = random_password.sale.result
+  sensitive = true
+}
+output "redis_password" {
+  value     = random_password.redis.result
   sensitive = true
 }

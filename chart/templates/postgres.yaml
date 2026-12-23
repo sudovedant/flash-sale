@@ -32,14 +32,16 @@ spec:
             - { name: PGDATA, value: /data/pg }
             - name: POSTGRES_PASSWORD
               valueFrom: { secretKeyRef: { name: database, key: password } }
-          volumeMounts: [{ name: data, mountPath: /data }]
+          volumeMounts: [{ name: data, mountPath: /data }, { name: run, mountPath: /var/run/postgresql }, { name: tmp, mountPath: /tmp }]
           readinessProbe: { exec: { command: [pg_isready, -h, 127.0.0.1, -U, sale] }, periodSeconds: 3 }
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities: { drop: [ALL] }
           resources:
             requests: { cpu: 100m, memory: 256Mi }
             limits: { memory: 256Mi }
+      volumes: [{ name: run, emptyDir: {} }, { name: tmp, emptyDir: {} }]
   volumeClaimTemplates:
     - metadata: { name: data }
       spec:

@@ -31,6 +31,15 @@ jobs:
       - run: helm lint chart && helm lint chart -f chart/values-local.yaml && helm lint monitoring
       - run: shellcheck scripts/*.sh loadtest/*.sh
 
+  # Known vulnerabilities, unsafe settings and leaked secrets.
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false } # The scanner gets no GitHub token.
+      - run: ./scripts/scan.sh
+
   # No overselling, and no lost orders when a worker crashes.
   app:
     runs-on: ubuntu-latest

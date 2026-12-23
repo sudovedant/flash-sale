@@ -4,13 +4,13 @@
 
 - [Project report (PDF)](docs/report.pdf)
 - [Architecture, decisions and known limits](docs/architecture.md)
-- [Demo guide](DEMO.md): show the whole system in about 15 minutes
+- [Demo guide](DEMO.md): show the whole system in about 18 minutes
 - `app/` API, storefront and order worker
 - `chart/` Helm chart, used for both local Kubernetes and GKE
 - `monitoring/` Prometheus and a Grafana dashboard for the local cluster
 - `infra/local` Terraform for the local cluster; `infra/gcp` Terraform for Google Cloud (validated, never deployed)
 - `loadtest/` load and failure tests
-- `.github/workflows/ci.yaml` runs the checks, the load and crash tests, then the `drain` and `kill` tests on a temporary cluster
+- `.github/workflows/ci.yaml` runs the checks, a security scan, the load and crash tests, then the `drain` and `kill` tests on a temporary cluster
 
 ## Run it on local Kubernetes
 
@@ -60,6 +60,12 @@ A node dies mid-sale, and no accepted order is lost:
 ./loadtest/cluster.sh kill
 ```
 
+Known vulnerabilities, unsafe settings and leaked secrets (needs only Docker):
+
+```bash
+./scripts/scan.sh
+```
+
 Remove the cluster:
 
 ```bash
@@ -99,7 +105,7 @@ docker compose down -v
 It also needs `gcloud`, the `gke-gcloud-auth-plugin` and a project with billing:
 
 ```bash
-terraform -chdir=infra/gcp init && terraform -chdir=infra/gcp apply -var project_id=YOUR_PROJECT_ID
+terraform -chdir=infra/gcp init && terraform -chdir=infra/gcp apply -var project_id=YOUR_PROJECT_ID -var admin_cidr=YOUR_IP/32
 ```
 
 ```bash

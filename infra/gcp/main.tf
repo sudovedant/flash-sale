@@ -8,6 +8,10 @@ terraform {
 
 variable "project_id" { type = string }
 
+variable "admin_cidr" {
+  type        = string
+  description = "The only addresses that may manage the cluster, for example 203.0.113.7/32"
+}
 variable "region" {
   type    = string
   default = "us-central1"
@@ -96,6 +100,9 @@ resource "google_container_cluster" "gke" {
   subnetwork          = google_compute_subnetwork.gke.id
   deletion_protection = false # POC only
   ip_allocation_policy {}
+  master_authorized_networks_config {
+    cidr_blocks { cidr_block = var.admin_cidr }
+  }
 
   cluster_autoscaling {
     auto_provisioning_defaults {
@@ -151,6 +158,11 @@ resource "google_sql_user" "sale" {
   deletion_policy = "ABANDON" # Removed together with the instance.
 }
 
+resource "random_password" "redis" {
+  length  = 32
+  special = false
+}
+
 output "region" { value = var.region }
 output "project_id" { value = var.project_id }
 output "cluster" { value = google_container_cluster.gke.name }
@@ -159,5 +171,9 @@ output "image" {
 }
 output "database_url" {
   value     = "postgres://sale:${random_password.sale.result}@${google_sql_database_instance.pg.private_ip_address}:5432/sale?sslmode=no-verify"
+  sensitive = true
+}
+output "redis_password" {
+  value     = random_password.redis.result
   sensitive = true
 }

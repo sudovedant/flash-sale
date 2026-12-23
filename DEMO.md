@@ -134,7 +134,7 @@ helm history flash-sale
 
 ### 7. Kill a node during a sale (5 minutes)
 
-Keep the dashboard visible. This starts a new sale of 10,000 items, sends 500 requests per second, then kills a node. It takes about two and a half minutes:
+Keep the dashboard visible. This starts a new sale of 10,000 items, sends 500 requests per second, then kills a node. It takes about three minutes:
 
 ```bash
 ./loadtest/cluster.sh kill

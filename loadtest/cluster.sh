@@ -16,7 +16,7 @@ case $test in
   new)   stock=100 ;;
   scale) stock=100   load="--rps 12000 --vus 50 --duration 50s" failed=0 reuse=1 ;;
   drain) stock=5000  load="--rps 300 --vus 50 --duration 40s"   failed=0 ;;
-  kill)  stock=10000 load="--rps 500 --vus 50 --duration 110s"  failed=0.2 ;; # Kubernetes needs about 50 seconds to notice a dead node.
+  kill)  stock=10000 load="--rps 500 --vus 50 --duration 150s"  failed=0.2 ;; # Kubernetes needs about 50 seconds to notice a dead node.
   *) echo "Unknown test: $test" >&2; exit 1 ;;
 esac
 
